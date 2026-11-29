@@ -8,6 +8,8 @@
 
 #include <string>
 #include <queue>
+#include <thread>
+#include <vector>
 
 #include "tpunit++.hpp"
 #include "fakeit.hpp"
@@ -28,7 +30,8 @@ struct Miscellaneous : tpunit::TestFixture
 		TEST(Miscellaneous::aaa),//
 		TEST(Miscellaneous::can_stub_method_after_reset),//
 		TEST(Miscellaneous::method_is_still_stubbed_after_clear),//
-		TEST(Miscellaneous::method_is_not_verified_after_clear)//
+		TEST(Miscellaneous::method_is_not_verified_after_clear),//
+		TEST(Miscellaneous::concurrent_calls_are_all_recorded)//
 		)
     {
     }
@@ -328,5 +331,37 @@ struct Miscellaneous : tpunit::TestFixture
 //		auto a = factory.get().Create();
 //		Verify(Method(factory, Create)).Once();
 	}
+
+    struct Counter
+    {
+        virtual int next() = 0;
+    };
+
+    void concurrent_calls_are_all_recorded()
+    {
+        Mock<Counter> mock;
+        When(Method(mock, next)).AlwaysReturn(1);
+        Counter &counter = mock.get();
+
+        static const int threadCount = 8;
+        static const int callsPerThread = 1000;
+        std::vector<std::thread> threads;
+        for (int i = 0; i < threadCount; i++)
+        {
+            threads.emplace_back([&counter]()
+            {
+                for (int call = 0; call < callsPerThread; call++)
+                {
+                    counter.next();
+                }
+            });
+        }
+        for (std::thread &thread : threads)
+        {
+            thread.join();
+        }
+
+        Verify(Method(mock, next)).Exactly(threadCount * callsPerThread);
+    }
 
 } __Miscellaneous;
