@@ -7,6 +7,7 @@
  */
 
 #include <string>
+#include <memory>
 #include <queue>
 #include <thread>
 #include <vector>
@@ -31,7 +32,8 @@ struct Miscellaneous : tpunit::TestFixture
 		TEST(Miscellaneous::can_stub_method_after_reset),//
 		TEST(Miscellaneous::method_is_still_stubbed_after_clear),//
 		TEST(Miscellaneous::method_is_not_verified_after_clear),//
-		TEST(Miscellaneous::concurrent_calls_are_all_recorded)//
+		TEST(Miscellaneous::concurrent_calls_are_all_recorded),//
+		TEST(Miscellaneous::call_made_while_clearing_is_recorded)//
 		)
     {
     }
@@ -362,6 +364,39 @@ struct Miscellaneous : tpunit::TestFixture
         }
 
         Verify(Method(mock, next)).Exactly(threadCount * callsPerThread);
+    }
+
+    struct Letter;
+
+    struct Mailbox
+    {
+        virtual void post(std::shared_ptr<Letter> letter) = 0;
+    };
+
+    // Posts again when it's destroyed.
+    struct Letter
+    {
+        explicit Letter(Mailbox &target) : mailbox(target) {}
+
+        ~Letter()
+        {
+            mailbox.post(nullptr);
+        }
+
+        Mailbox &mailbox;
+    };
+
+    void call_made_while_clearing_is_recorded()
+    {
+        Mock<Mailbox> mock;
+        Fake(Method(mock, post));
+        Mailbox &mailbox = mock.get();
+        // Only the recorded call holds the letter, so clearing destroys it.
+        mailbox.post(std::make_shared<Letter>(mailbox));
+
+        mock.ClearInvocationHistory();
+
+        Verify(Method(mock, post)).Once();
     }
 
 } __Miscellaneous;

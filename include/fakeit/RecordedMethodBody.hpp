@@ -57,7 +57,7 @@ namespace fakeit {
         MethodInfo _method;
 
         std::vector<std::shared_ptr<Destructible>> _invocationHandlers;
-        // Several threads can call a method at once, so its invocations are recorded under a lock.
+        // Guards the list of recorded calls, which several threads can add to at once. It doesn't guard the calls in the list.
         mutable std::mutex _actualInvocationsMutex;
         std::vector<std::shared_ptr<Destructible>> _actualInvocations;
 
@@ -120,13 +120,17 @@ namespace fakeit {
 
         void reset() { // this method is never used!! Delete !!!
             _invocationHandlers.clear();
-            std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
-            _actualInvocations.clear();
+            clear();
         }
 
 		void clear() override { // this method is never used!! Delete !!!
-			std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
-			_actualInvocations.clear();
+			// Destroying a recorded call destroys its by-value arguments, whose destructors can call the method again,
+			// so the calls are destroyed after the lock is released.
+			std::vector<std::shared_ptr<Destructible>> invocations;
+			{
+				std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
+				invocations.swap(_actualInvocations);
+			}
 		}
 
         R handleMethodInvocation(const typename fakeit::production_arg<arglist>::type... args) override {

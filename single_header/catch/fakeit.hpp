@@ -2,7 +2,7 @@
 /*
  *  FakeIt - A Simplified C++ Mocking Framework
  *  Copyright (c) Eran Pe'er 2013
- *  Generated: 2026-11-28 17:56:18.593094
+ *  Generated: 2026-11-30 23:29:07.847967
  *  Distributed under the MIT License. Please refer to the LICENSE file at:
  *  https://github.com/eranpeer/FakeIt
  */
@@ -7312,13 +7312,17 @@ namespace fakeit {
 
         void reset() {
             _invocationHandlers.clear();
-            std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
-            _actualInvocations.clear();
+            clear();
         }
 
 		void clear() override {
-			std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
-			_actualInvocations.clear();
+
+
+			std::vector<std::shared_ptr<Destructible>> invocations;
+			{
+				std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
+				invocations.swap(_actualInvocations);
+			}
 		}
 
         R handleMethodInvocation(const typename fakeit::production_arg<arglist>::type... args) override {
