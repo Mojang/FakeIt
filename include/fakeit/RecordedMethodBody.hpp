@@ -9,6 +9,7 @@
 
 #include <vector>
 #include <functional>
+#include <mutex>
 #include <tuple>
 
 #include "mockutils/TupleDispatcher.hpp"
@@ -56,6 +57,8 @@ namespace fakeit {
         MethodInfo _method;
 
         std::vector<std::shared_ptr<Destructible>> _invocationHandlers;
+        // Guards the list of recorded calls, which several threads can add to at once. It doesn't guard the calls in the list.
+        mutable std::mutex _actualInvocationsMutex;
         std::vector<std::shared_ptr<Destructible>> _actualInvocations;
 
         MatchedInvocationHandler *buildMatchedInvocationHandler(
@@ -86,6 +89,11 @@ namespace fakeit {
             return invocation;
         }
 
+        std::vector<std::shared_ptr<Destructible>> copyActualInvocations() const {
+            std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
+            return _actualInvocations;
+        }
+
     public:
 
         RecordedMethodBody(FakeitContext &fakeit, std::string name) :
@@ -112,11 +120,17 @@ namespace fakeit {
 
         void reset() { // this method is never used!! Delete !!!
             _invocationHandlers.clear();
-            _actualInvocations.clear();
+            clear();
         }
 
 		void clear() override { // this method is never used!! Delete !!!
-			_actualInvocations.clear();
+			// Destroying a recorded call destroys its by-value arguments, whose destructors can call the method again,
+			// so the calls are destroyed after the lock is released.
+			std::vector<std::shared_ptr<Destructible>> invocations;
+			{
+				std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
+				invocations.swap(_actualInvocations);
+			}
 		}
 
         R handleMethodInvocation(const typename fakeit::production_arg<arglist>::type... args) override {
@@ -131,7 +145,10 @@ namespace fakeit {
             if (invocationHandler) {
                 auto &matcher = invocationHandler->getMatcher();
                 actualInvocation->setActualMatcher(&matcher);
-                _actualInvocations.push_back(actualInvocationDtor);
+                {
+                    std::lock_guard<std::mutex> lock{_actualInvocationsMutex};
+                    _actualInvocations.push_back(actualInvocationDtor);
+                }
                 try {
                     return invocationHandler->handleMethodInvocation(actualInvocation->getActualArguments());
                 } catch (NoMoreRecordedActionException &) {
@@ -146,14 +163,14 @@ namespace fakeit {
         }
 
         void scanActualInvocations(const std::function<void(ActualInvocation<arglist...> &)> &scanner) {
-            for (auto destructablePtr : _actualInvocations) {
+            for (auto destructablePtr : copyActualInvocations()) {
                 ActualInvocation<arglist...> &invocation = asActualInvocation(*destructablePtr);
                 scanner(invocation);
             }
         }
 
         void getActualInvocations(std::unordered_set<Invocation *> &into) const override {
-            for (auto destructablePtr : _actualInvocations) {
+            for (auto destructablePtr : copyActualInvocations()) {
                 Invocation &invocation = asActualInvocation(*destructablePtr);
                 into.insert(&invocation);
             }

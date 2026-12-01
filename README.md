@@ -170,4 +170,4 @@ Open the tests/all_tests.vcxproj project file with Visual Studio. Build and run 
 * In MSC++, your project must have Edit And Continue debug mode on (https://msdn.microsoft.com/en-us/library/esaeyddf.aspx) which is same of /ZI compiler switch. If you don't use this, you will have exceptions mocking destructors (which includes unique_ptr and other smart pointers). 
 * Can't mock classes with multiple inheritance.
 * Can't mock classes with virtual inheritance.
-* Currently mocks are not thread safe. 
+* Several threads can call a mock's methods at once only if those methods are stubbed with actions that never run out, such as `AlwaysReturn` and `AlwaysDo`. Stubbing, verifying or resetting a mock while other threads call it isn't thread safe.
